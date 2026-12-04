@@ -27,7 +27,7 @@ const POSTS_DIR = join(__dirname, "..", "src", "content", "posts");
 const KEYWORDS_FILE = join(__dirname, "keywords.json");
 
 // ============== 設定 ==============
-const MODEL = "claude-sonnet-4-5"; // Sonnet 4.5
+const MODEL = "claude-sonnet-5-5"; // Sonnet 5.5 (Sonnet 4.5 は 2026-11-30 で提供終了)
 const MIN_BODY_CHARS = 1000;
 const MAX_RETRIES = 1;
 const CATEGORIES = ["国内旅行記", "旅のノウハウ", "グルメ・宿レビュー"];
@@ -242,11 +242,17 @@ function uniqueFilePath(slug) {
 // ============== Claude 呼び出し ==============
 async function generate(pastPosts, keyword) {
   const prompt = buildPrompt(pastPosts, keyword);
-  const msg = await client.messages.create({
+  // Sonnet 5.5 は思考(thinking)が既定でオン。思考ぶんのトークンで本文が切れないよう上限を広めに取る。
+  // 安全フィルタで断られた場合はサーバー側で別モデルに自動で振り替える(fallbacks)。
+  const msg = await client.beta.messages.create({
     model: MODEL,
-    max_tokens: 8000,
+    max_tokens: 16000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
     messages: [{ role: "user", content: prompt }],
   });
+  if (msg.stop_reason === "refusal") throw new Error("model refused the request");
+  if (msg.stop_reason === "max_tokens") throw new Error("output hit max_tokens (truncated)");
   const textBlock = msg.content.find((b) => b.type === "text");
   if (!textBlock) throw new Error("no text content in response");
   return textBlock.text;
